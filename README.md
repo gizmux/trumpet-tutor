@@ -25,6 +25,44 @@ the B♭ trumpet valve fingering above every note.
 5. **Draw the score**: [Verovio](https://www.verovio.org) engraves the
    annotated MusicXML as SVG, keeping the original's line breaks, shown in the browser and printable.
 
+## On your iPhone, offline
+
+`web/` is the same app made to run entirely on the phone: no server, and no
+internet once it's installed. It's published at
+**https://gizmux.github.io/trumpet-tutor/** (see "Publishing" below).
+
+1. Open that link in **Safari**, tap **Share → Add to Home Screen**.
+2. Open Trumpet Tutor from the Home Screen icon while online and wait until
+   it says **Ready to use offline** (about 175 MB, once).
+3. From then on it works in airplane mode. Photos never leave the phone.
+
+How it works: homr's Python code runs in [Pyodide](https://pyodide.org)
+(Python compiled to WebAssembly) in one Web Worker; its neural networks run
+with [onnxruntime-web](https://onnxruntime.ai) in a second worker
+(`web/py/onnxruntime/` forwards homr's calls there and waits on shared
+memory); Verovio and pdf.js run in the page. A service worker keeps every
+file on the device and adds the headers that shared memory needs. The
+encoder network is stored as 8-bit weights to save space; on the sample PDF
+and phone photo the app reads exactly the same notes as the server version.
+
+Differences from the server version: piece titles aren't read (pieces are
+called "Piece 1", "Piece 2"), and reading a page takes roughly 30–60 s.
+
+### Publishing
+
+`.github/workflows/pages.yml` builds `web/` and publishes it to GitHub Pages
+on every push to `main`. One-time setup: repo **Settings → Pages → Build and
+deployment → Source: GitHub Actions**. To build locally:
+
+```bash
+pip install -r requirements.txt onnx
+python -c "from homr.main import download_weights; download_weights(False, False, False)"
+(cd web && npm ci)
+curl -L https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-314.0.8.tar.bz2 | tar xj
+python web/build.py --pyodide pyodide --node-modules web/node_modules
+# serve web/dist over http://localhost (any static server)
+```
+
 ## Run it on GitHub (no install)
 
 1. On the repo page, click **Code → Codespaces → Create codespace on main**.
@@ -65,4 +103,3 @@ carried through a bar and the key change. A tilted, blurred, unevenly lit
   Overlaying numbers on the original image needs per-note positions from the OMR.
 - Only standard fingerings; alternates (e.g. 3rd valve for low C♯/D, 12 for
   high E) and single-line staff music only.
-- Not deployed anywhere yet; it runs locally.
