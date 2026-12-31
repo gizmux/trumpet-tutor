@@ -142,6 +142,7 @@ def main() -> None:
     for name in ["ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]:
         copy(ort_dist / name, out / "vendor/ort" / name)
     copy(nm / "verovio/dist/verovio-toolkit-wasm.js", out / "vendor/verovio/verovio-toolkit-wasm.js")
+    copy(nm / "jspdf/dist/jspdf.umd.min.js", out / "vendor/jspdf/jspdf.umd.min.js")
     for name in ["pdf.min.mjs", "pdf.worker.min.mjs"]:
         src = nm / "pdfjs-dist/legacy/build" / name
         copy(src if src.exists() else nm / "pdfjs-dist/build" / name, out / "vendor/pdfjs" / name)
