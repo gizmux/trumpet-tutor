@@ -322,9 +322,107 @@ function showResults(pieces) {
         <a download="${filename}.musicxml" href="${URL.createObjectURL(blob)}"><button>Download MusicXML</button></a>
         <button data-print="${i}">Print this piece</button>
       </div>`;
-    card.querySelector('[data-print]').addEventListener('click', () => printOnly(card));
+    card.querySelector('[data-print]').addEventListener('click', e => printPiece(card, piece, e.currentTarget));
     $('results').appendChild(card);
   });
+}
+
+// Print one piece. A Home Screen app on iPhone can't open the print dialog
+// (window.print() does nothing there), so it makes a PDF instead and opens
+// the share sheet, which has Print, Save to Files, AirDrop and so on.
+async function printPiece(card, piece, button) {
+  if (!(isIOS() && isStandalone()) && typeof window.print === 'function') return printOnly(card);
+  const label = 'Print this piece';
+  try {
+    if (!button.pdfFile) {
+      button.disabled = true;
+      button.textContent = 'Making a PDF…';
+      const name = (piece.title.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'fingerings') + '.pdf';
+      button.pdfFile = new File([await piecePdf(piece)], name, { type: 'application/pdf' });
+    }
+    await sharePdf(button.pdfFile, piece.title);
+    button.textContent = label;
+  } catch (err) {
+    if (err && err.name === 'AbortError') {            // closed the share sheet
+      button.textContent = label;
+    } else if (err && err.name === 'NotAllowedError') { // making the PDF took too long after the tap
+      button.textContent = 'PDF ready: tap to print';
+    } else {
+      console.error(err);
+      button.textContent = label;
+      $('status').className = 'error';
+      $('status').textContent = "Couldn't make the PDF for printing: " + (err.message || err);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function sharePdf(file, title) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    return navigator.share({ files: [file], title });
+  }
+  // No share sheet: open the PDF, the browser's PDF viewer can print it.
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+}
+
+let jsPdfReady = null;
+function loadJsPdf() {
+  if (!jsPdfReady) {
+    jsPdfReady = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/jspdf/jspdf.umd.min.js';
+      s.onload = () => resolve(window.jspdf.jsPDF);
+      s.onerror = () => reject(new Error('could not load the PDF maker'));
+      document.head.appendChild(s);
+    });
+  }
+  return jsPdfReady;
+}
+
+// Draw one of Verovio's SVG pages onto a white canvas, `width` pixels wide.
+async function svgToJpeg(svg, width) {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+  const box = (doc.getAttribute('viewBox') || '').split(/[ ,]+/).map(Number);
+  const ratio = box.length === 4 && box[2] > 0 ? box[3] / box[2] : 1;
+  const height = Math.round(width * ratio);
+  doc.setAttribute('width', width);
+  doc.setAttribute('height', height);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('could not draw the score')); img.src = url; });
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return { data: canvas.toDataURL('image/jpeg', 0.92), ratio };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// An A4 PDF of one piece: its score pages one under another, at 300 dpi.
+async function piecePdf(piece) {
+  const jsPDF = await loadJsPdf();
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  const margin = 12, width = 210 - 2 * margin, bottom = 297 - margin;
+  let y = margin;
+  for (const svg of piece.svg) {
+    const { data, ratio } = await svgToJpeg(svg, 2200);
+    let w = width, h = width * ratio;
+    if (h > bottom - margin) { h = bottom - margin; w = h / ratio; }  // a very tall page: shrink to fit
+    if (y > margin && y + h > bottom) { pdf.addPage(); y = margin; }
+    pdf.addImage(data, 'JPEG', margin, y, w, h);
+    y += h + 4;
+  }
+  return pdf.output('blob');
 }
 
 // Print a single piece by briefly hiding the others.
